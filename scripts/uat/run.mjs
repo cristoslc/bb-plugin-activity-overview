@@ -816,6 +816,57 @@ async function swimlaneCheck(page, check, order = null, rows = null) {
       };
     }
 
+    if (which === "frame") {
+      // Issue #24: the Tier-1 column can run taller than the project stack. The
+      // frame (the SVG world) must cover both stacks, and the stage's own
+      // scroll must bring the last group into view. A frame sized to the rows
+      // alone paints the lower groups outside the viewBox: clipped and
+      // unreachable at any scroll position.
+      const vb = (svg.getAttribute("viewBox") ?? "").trim().split(/\s+/).map(Number);
+      const frameH = Number.isFinite(vb[3]) ? vb[3] : 0;
+      add("the frame declares a world height", frameH > 0, `viewBox height ${frameH}`);
+      const groups = rects("[data-attn-tier1]").map((el) => {
+        let bottom = 0;
+        for (const r of el.querySelectorAll("rect")) {
+          const y = Number(r.getAttribute("y"));
+          const h = Number(r.getAttribute("height"));
+          if (Number.isFinite(y) && Number.isFinite(h)) bottom = Math.max(bottom, y + h);
+        }
+        return { id: el.getAttribute("data-attn-tier1") ?? "?", el, bottom };
+      });
+      add("Tier-1 groups are on stage", groups.length >= 2, `${groups.length} groups`);
+      if (groups.length === 0) return { pass: false, checks, detail: "no Tier-1 groups" };
+      const deepest = groups.reduce((a, b) => (b.bottom > a.bottom ? b : a));
+      add(
+        "every Tier-1 group sits inside the frame",
+        deepest.bottom <= frameH + 0.5,
+        `last group ${deepest.id} ends at ${deepest.bottom.toFixed(1)}, frame ends at ${frameH}`,
+      );
+      const stage = document.querySelector("[data-attn-stage]");
+      if (stage === null) {
+        add("the stage is mounted", false, "no [data-attn-stage]");
+        return { pass: false, checks, detail: "no stage" };
+      }
+      stage.scrollTop = stage.scrollHeight;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const sr = stage.getBoundingClientRect();
+      const lb = deepest.el.getBoundingClientRect();
+      add(
+        `the last group (${deepest.id}) is reachable at the bottom of the stage`,
+        lb.bottom <= sr.bottom + 1 && lb.top >= sr.top - 1,
+        `group ${lb.top.toFixed(0)}..${lb.bottom.toFixed(0)}, stage ${sr.top.toFixed(0)}..${sr.bottom.toFixed(0)}`,
+      );
+      // The stage stays scrolled to its bottom on purpose: the case's profile
+      // step captures the last group in view, the proof the column is reachable.
+      return {
+        pass: checks.every((c) => c.ok),
+        checks,
+        detail:
+          checks.filter((c) => !c.ok).map((c) => c.name).join("; ") ||
+          `the frame reaches ${deepest.id} and the whole Tier-1 column scrolls into view`,
+      };
+    }
+
     if (which === "quiet") {
       // A thread's rate that rounds below one whole token per minute must read
       // as "quiet", never the misleading "0 tok/min" (the operator's report).
