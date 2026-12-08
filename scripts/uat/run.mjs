@@ -727,6 +727,70 @@ async function swimlaneCheck(page, check, order = null, rows = null) {
       };
     }
 
+    if (which === "tier-colors") {
+      // Issue #17: grey is the idle ramp's colour, so a Tier-1 group that still
+      // has an active thread or live flow must never paint it — not the box,
+      // not the Tier-1 → project river, not a working card's provider mark.
+      // The fixture (?tierOtherLive=1) adds a LIVE "synth-extra" other-family
+      // group and a fully IDLE "atlas" one, so both halves of the rule show.
+      const themeEl = document.querySelector(".attn-theme") ?? document.querySelector("[data-bb-plugin]");
+      if (themeEl === null) {
+        return { pass: false, checks, detail: "no .attn-theme scope to resolve the grey token" };
+      }
+      const probe = document.createElement("span");
+      probe.style.color = "var(--attn-grey-2)";
+      themeEl.appendChild(probe);
+      const grey = getComputedStyle(probe).color;
+      probe.remove();
+      const paint = (el, prop) => (el === null || el === undefined ? "" : getComputedStyle(el)[prop]);
+
+      const liveBoxes = rects("[data-attn-tier1][data-tier1-live='true']");
+      add("a live Tier-1 group is on stage", liveBoxes.length > 0, `${liveBoxes.length} live group(s)`);
+      for (const g of liveBoxes) {
+        const rs = [...g.querySelectorAll("rect")];
+        const id = g.getAttribute("data-attn-tier1");
+        const fill = paint(rs[0], "fill");
+        const stroke = paint(rs[1], "stroke");
+        add(`${id}: a live group box is not the idle grey`, fill !== grey && stroke !== grey, `fill ${fill}, stroke ${stroke}, grey ${grey}`);
+      }
+      const idleOther = document.querySelector("[data-attn-tier1='atlas']");
+      add("the all-idle other group is on stage", idleOther !== null, idleOther === null ? "no atlas box" : "atlas present");
+      if (idleOther !== null) {
+        const rs = [...idleOther.querySelectorAll("rect")];
+        add(
+          "an all-idle other group keeps the grey",
+          paint(rs[1], "stroke") === grey,
+          `stroke ${paint(rs[1], "stroke")}, grey ${grey}`,
+        );
+      }
+      // A river that reports live activity must not be grey either half of its path.
+      const liveLinks = rects("[data-attn-link]").filter((el) => Number(el.getAttribute("data-rate")) > 0);
+      add("live Tier-1 → project rivers are on stage", liveLinks.length > 0, `${liveLinks.length} live link(s)`);
+      for (const el of liveLinks) {
+        const fill = paint(el.querySelector("path"), "fill");
+        add(
+          `${el.getAttribute("data-attn-link")} carries a non-grey live flow`,
+          fill !== grey,
+          `fill ${fill}, grey ${grey}`,
+        );
+      }
+      // Every Working-lane card's provider mark: the thread is active, so the
+      // accent must never be grey.
+      const workingMarks = rects('[data-attn-lane="working"] [data-attn-card]').map((g) => ({
+        id: g.getAttribute("data-attn-card"),
+        fill: paint(g.querySelectorAll("rect")[1], "fill"),
+      }));
+      add("working cards are on stage", workingMarks.length > 0, `${workingMarks.length} card(s)`);
+      for (const m of workingMarks) {
+        add(`${m.id}: an active card's provider mark is not grey`, m.fill !== grey, `fill ${m.fill}, grey ${grey}`);
+      }
+      return {
+        pass: checks.every((c) => c.ok),
+        checks,
+        detail: checks.filter((c) => !c.ok).map((c) => c.name).join("; ") || "live groups and their rivers carry a non-grey colour; an all-idle other group keeps the grey",
+      };
+    }
+
     if (which === "toggle") {
       // The view-chrome toggle swaps Tier 1 between the subscription (the
       // default axis) and the ACP provider — and Tier 2 between the model and

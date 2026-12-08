@@ -49,6 +49,25 @@ test("theme: mode-flipping tokens are declared in both blocks", () => {
   }
 });
 
+test("theme: the live other-family token is not the idle grey", () => {
+  // Grey is the idle ramp's color (issue #17): an active "other" family needs a
+  // real hue in both themes, declared as its own token.
+  for (const [name, block] of [
+    ["light", LIGHT_BLOCK],
+    ["dark", DARK_BLOCK],
+  ] as const) {
+    const decl = /--attn-prov-other-live\s*:\s*([^;]+);/.exec(block);
+    assert.ok(decl, `--attn-prov-other-live missing from the ${name} block`);
+    const value = decl[1]!.trim();
+    assert.ok(!value.includes("attn-grey"), `the live token must not resolve to the idle ramp (${name})`);
+    assert.ok(!value.includes("attn-prov-other"), `the live token must not alias the grey other token (${name})`);
+  }
+  assert.ok(
+    (THEME_TOKENS as readonly string[]).includes("attn-prov-other-live"),
+    "the live token must be registered in THEME_TOKENS so the declaration guard covers it",
+  );
+});
+
 test("theme: ramp tokens are declared (resolve via the theme-relative mix)", () => {
   const all = declared(THEME_CSS);
   for (const name of THEME_TOKENS.filter((n) => n.startsWith("attn-grey"))) {

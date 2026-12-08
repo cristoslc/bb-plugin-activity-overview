@@ -569,6 +569,7 @@ function Tier1BoxLayer({ block }: { block: SwimlaneSpineBlock }) {
   return (
     <g
       data-attn-tier1={block.id}
+      data-tier1-live={block.live}
       data-tier1-flow={Math.round(block.flow)}
       data-tier1-h={Math.round(block.h)}
       data-tier1-inner={block.inner.length}

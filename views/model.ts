@@ -1268,6 +1268,43 @@ export const PROVIDER_TOKENS: Record<ProviderId, string> = {
 };
 
 /**
+ * The "other" family's live hue (theme.ts): the indigo family hue at ribbon
+ * strength. `PROVIDER_TOKENS.other` is the idle ramp's grey, so an
+ * unattributed group may wear it only while nothing in it is live (issue #17).
+ */
+export const PROVIDER_LIVE_OTHER = "var(--attn-prov-other-live)";
+
+/**
+ * The color one model family paints, given whether its group is live. Grey is
+ * the idle ramp's color, so the unattributed ("other") family takes the live
+ * indigo whenever it is active or still flowing; every other family keeps its
+ * one hue. Deterministic: the answer depends only on the provider and the
+ * liveness flag, never on status colors.
+ */
+export function providerColor(provider: ProviderId, live: boolean): string {
+  return provider === "other" && live ? PROVIDER_LIVE_OTHER : PROVIDER_TOKENS[provider];
+}
+
+/** The folded statuses that mean a thread is active right now (not finished). */
+const ACTIVE_FLOW_STATUSES: ReadonlySet<TokenFlowStatus> = new Set(["running", "waiting", "error"]);
+
+/**
+ * Whether a thread makes its group live: an active status, or any measured
+ * flow inside the sampled window (a thread that just finished still carries
+ * its newest burn). Only a group with no live member — every thread idle or
+ * finished and every flow idle — may paint the grey.
+ */
+function threadIsLive(
+  t: FlowThread,
+  windowMs: number,
+  buckets: number,
+  intervals = FLOW_INTERVALS,
+): boolean {
+  if (ACTIVE_FLOW_STATUSES.has(tokenFlowStatus(t.status))) return true;
+  return recentFlowTokMin(t.series, windowMs, buckets, intervals) > 0;
+}
+
+/**
  * Map a model string ("ollama-cloud/glm…", "anthropic/claude…", "pi") onto a
  * provider row; unknown prefixes land on "other". Single source of truth: the
  * server imports this for the flow RPC, so attribution never drifts between
@@ -1433,8 +1470,10 @@ export function boxHeight(
 }
 
 /** The dominant model-family token of a box's threads (ties resolve to the
- *  earlier family in PROVIDER_ORDER, so the color is deterministic). */
-function dominantFamilyColor(members: readonly FlowThread[]): string {
+ *  earlier family in PROVIDER_ORDER, so the color is deterministic). A live
+ *  box whose dominant family is "other" takes the live indigo, never the idle
+ *  grey (issue #17). */
+function dominantFamilyColor(members: readonly FlowThread[], live: boolean): string {
   const counts = new Map<ProviderId, number>();
   for (const t of members) {
     const id = providerOf(t);
@@ -1449,7 +1488,7 @@ function dominantFamilyColor(members: readonly FlowThread[]): string {
       best = id;
     }
   }
-  return PROVIDER_TOKENS[best];
+  return providerColor(best, live);
 }
 
 export type SwimlaneInnerBox = {
@@ -1490,6 +1529,8 @@ export function tierGroups(
 
   const flowOf = (t: FlowThread) => recentFlowTokMin(t.series, windowMs, buckets, intervals);
   const tokensOf = (t: FlowThread) => Math.max(0, t.usedTokens ?? 0);
+  const liveOf = (members: readonly FlowThread[]) =>
+    members.some((t) => threadIsLive(t, windowMs, buckets, intervals));
 
   type Inner = {
     id: string;
@@ -1565,7 +1606,7 @@ export function tierGroups(
       const box: SwimlaneInnerBox = {
         id: i.id,
         label: i.label,
-        color: dominantFamilyColor(i.members),
+        color: dominantFamilyColor(i.members, liveOf(i.members)),
         x: SWIMLANE.SPINE_X + TIER_BOX.PAD,
         y: iy,
         w: innerW,
@@ -1577,10 +1618,12 @@ export function tierGroups(
       iy += ih + TIER_BOX.GAP;
       return box;
     });
+    const outerLive = liveOf(o.members);
     blocks.push({
       id: o.key,
       label: o.label,
-      color: dominantFamilyColor(o.members),
+      color: dominantFamilyColor(o.members, outerLive),
+      live: outerLive,
       y,
       h,
       total: o.total,
@@ -1895,6 +1938,9 @@ export type SwimlaneSpineBlock = {
   id: string;
   label: string;
   color: string;
+  /** True when any member thread is active or still flowing (issue #17). A
+   *  live "other" group therefore never paints the idle grey. */
+  live: boolean;
   y: number;
   h: number;
   total: number;
@@ -2140,17 +2186,18 @@ export function swimlaneLayout(threads: FlowThread[], opts: SwimlaneOpts = {}): 
     const total = threadsAll.reduce((s, t) => s + Math.max(0, t.usedTokens ?? 0), 0);
     const rate = threadsAll.reduce((s, t) => s + Math.max(0, t.rate ?? 0), 0);
     const working = threadsAll.filter((t) => laneOf(t.status) === "working").length;
-    const provMap = new Map<ProviderId, { total: number; rate: number }>();
+    const provMap = new Map<ProviderId, { total: number; rate: number; live: boolean }>();
     for (const t of threadsAll) {
       const id = providerOf(t);
-      const cur = provMap.get(id) ?? { total: 0, rate: 0 };
+      const cur = provMap.get(id) ?? { total: 0, rate: 0, live: false };
       cur.total += Math.max(0, t.usedTokens ?? 0);
       cur.rate += Math.max(0, t.rate ?? 0);
+      cur.live = cur.live || threadIsLive(t, windowMs, buckets);
       provMap.set(id, cur);
     }
     const prov: SwimlaneProviderMix[] = PROVIDER_ORDER.filter((id) => (provMap.get(id)?.total ?? 0) > 0).map((id) => {
       const v = provMap.get(id)!;
-      return { id, label: PROVIDER_LABELS[id], color: PROVIDER_TOKENS[id], total: v.total, rate: v.rate };
+      return { id, label: PROVIDER_LABELS[id], color: providerColor(id, v.live), total: v.total, rate: v.rate };
     });
     // The Tier-1 groups this project's threads ride, for the spine→row rivers.
     const outerMap = new Map<string, { total: number; rate: number }>();
@@ -2240,7 +2287,7 @@ export function swimlaneLayout(threads: FlowThread[], opts: SwimlaneOpts = {}): 
             canOpen,
             kidCount,
             error: tokenFlowStatus(n.thread.status) === "error",
-            color: PROVIDER_TOKENS[providerOf(n.thread)],
+            color: providerColor(providerOf(n.thread), threadIsLive(n.thread, windowMs, buckets)),
           };
           cards.push(card);
           if (mouth !== null) {

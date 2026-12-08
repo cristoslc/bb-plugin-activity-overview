@@ -48,6 +48,11 @@ export const THEME_CSS = `
   --attn-prov-google: #4d8ef7;
   --attn-prov-ollama: #9271e0;
   --attn-prov-other: var(--attn-grey-2);
+  /* The "other" family's live hue: the indigo family hue at ribbon strength.
+     Grey is the idle ramp's color, so it may mark an unattributed group only
+     while nothing in it is live (issue #17); a live one takes this instead —
+     a palette hue, never a status color. */
+  --attn-prov-other-live: #5a68a8;
   --attn-prov-zone: #e4e9ef;
   --attn-prov-zone-border: #c9d2db;
   /* idle age ramp: fresh muted ink fading into the stage. */
@@ -81,6 +86,7 @@ export const THEME_CSS = `
   --attn-prov-google: #4d8ef7;
   --attn-prov-ollama: #a78bfa;
   --attn-prov-other: var(--attn-grey-2);
+  --attn-prov-other-live: #9aa8e6;
   --attn-prov-zone: #17222d;
   --attn-prov-zone-border: #2f3f50;
   --attn-tint-0: #16304d; /* blue */
@@ -115,6 +121,7 @@ export const THEME_TOKENS = [
   "attn-prov-google",
   "attn-prov-ollama",
   "attn-prov-other",
+  "attn-prov-other-live",
   "attn-prov-zone",
   "attn-prov-zone-border",
   "attn-tint-0",
