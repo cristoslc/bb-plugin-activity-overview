@@ -62,6 +62,7 @@ import {
 } from "./finalize.mjs";
 import { buildReleasePlan, discoverSuites } from "./plan.mjs";
 import { runStages } from "./stages.mjs";
+import { parseTagVerification } from "./verify.mjs";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const GATE_ARTIFACT_DIRS = ["docs/uat/", "docs/release-safety/"];
@@ -369,15 +370,13 @@ async function main() {
     ship.tagged = true;
 
     log(`==> ${label}: verify-tag`);
-    const verify = gitRaw(["tag", "-v", `v${plan.version}`]);
-    const verifyText = `${verify.stdout ?? ""}\n${verify.stderr ?? ""}`;
-    if (verify.status !== 0 || !/Good "(gpg|rsa)" signature/.test(verifyText)) {
+    const verification = parseTagVerification(gitRaw(["tag", "-v", `v${plan.version}`]));
+    if (!verification.ok) {
       throw new Error(
-        `git tag -v v${plan.version} did not verify against the allowed-signers file — the tag must never ship unverified. Verifier output:\n${verifyText.trim()}`,
+        `git tag -v v${plan.version} did not verify against the allowed-signers file — the tag must never ship unverified. Verifier output:\n${verification.text.trim()}`,
       );
     }
-    const goodLine = verifyText.split("\n").find((line) => line.includes("Good "));
-    if (goodLine) log(`${label}: ${goodLine.trim()}`);
+    log(`${label}: ${verification.goodLine}`);
 
     log(`==> ${label}: promote-main`);
     if (state.mainWorktree) {
