@@ -9,5 +9,9 @@ export const UNRELEASED_ITEMS: readonly { text: string; children: string[] }[] =
   {
     "text": "**A Token flow group with an active thread no longer renders grey.** The \"other\" model family's color was the idle ramp's own grey, so a subscription like `synthetic` or `cove` could paint its Tier-1 box and every river grey while the thread burned; grey is now allowed only when every thread in the group is idle or finished and its flow is idle, and a live unattributed group takes an indigo family hue instead.",
     "children": []
+  },
+  {
+    "text": "**No dependency carries an open advisory any more, and the one that shipped is patched.** The backend's bundled validator moved to zod 4.6.7, closing a memory-exhaustion parse; every other advisory sat in test-only tooling that never reaches the plugin, so `npm audit` now reports 0 vulnerabilities.",
+    "children": []
   }
 ];
