@@ -18,9 +18,14 @@ import {
   type RefObject,
 } from "react";
 import {
+  experimental_useSidebarThreadActions,
   experimental_useSidebarThreads,
-  useBbNavigate,
+  useRpc,
+  useSidebarSplitLayout,
 } from "@get-bb/plugin-sdk/app";
+import type { rpcContract } from "../server";
+import { useCompactViewport } from "../hooks/useCompactViewport";
+import { decideThreadOpen } from "./thread-open";
 import {
   ARMED_LATCH,
   CAMERA_STORE_KEY,
@@ -1677,10 +1682,66 @@ export function OverviewPage() {
     );
   }, []);
   const apiRef = useRef<MapApi | null>(null);
-  // Clicking a thread unit while zoomed in opens that thread in bb's default
-  // view (the SDK's real navigate hook; the screenshot mock records calls).
-  const nav = useBbNavigate();
-  const openThread = useCallback((id: string) => nav.toThread(id), [nav]);
+  // Clicking a thread unit while zoomed in opens that thread in a split pane
+  // beside the board (the SDK's split-aware opener; the screenshot mock
+  // records the request). The board is a place to read the whole roster, so
+  // the click is planned before the host is asked: a compact window, bb's
+  // pane cap with the board focused, and a one-pane host older than 0.50 all
+  // block the ask, because there it would replace the board instead of
+  // splitting it. A blocked click says why in the notice below; it never
+  // navigates.
+  const splitActions = experimental_useSidebarThreadActions();
+  const splitLayout = useSidebarSplitLayout();
+  const compactViewport = useCompactViewport();
+  const rpc = useRpc<typeof rpcContract>();
+  const [hostVersion, setHostVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    rpc.call("hostVersion", {}).then(
+      (result) => {
+        if (alive) setHostVersion(result.version);
+      },
+      (cause: unknown) => {
+        // Unknown is not old: leaving the version null keeps the one-pane ask
+        // enabled (views/thread-open.ts). Logged, never swallowed silently.
+        console.warn(
+          "[activity-overview] could not read the host version; single-pane split asks stay enabled",
+          cause,
+        );
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [rpc]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<number | null>(null);
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 6_000);
+  }, []);
+  useEffect(
+    () => () => {
+      if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+  const openThread = useCallback(
+    (id: string) => {
+      const decision = decideThreadOpen({
+        compact: compactViewport,
+        panes: splitLayout?.panes ?? null,
+        hostVersion,
+      });
+      if (decision.kind === "blocked") {
+        showNotice(decision.notice);
+        return;
+      }
+      splitActions.open(id, { split: true });
+    },
+    [compactViewport, splitLayout, hostVersion, splitActions, showNotice],
+  );
   // Panel viewport: views pack to its width; the treemap fills its height.
   const [panelRef, vw, vh] = usePanelSize(MIN_STAGE_W);
   // Floating chrome at narrow widths (phones, narrow desktop sidebars): the
@@ -1853,6 +1914,19 @@ export function OverviewPage() {
             <GiftIcon className="size-4" />
           </button>
         </div>
+        {/* Why a dot click did not open a pane. The click never navigates in
+            those states, so without this line it would look broken; the
+            notice clears itself after a few seconds. */}
+        {notice !== null ? (
+          <div
+            role="status"
+            aria-live="polite"
+            data-attn-notice=""
+            className="pointer-events-auto max-w-[min(22rem,calc(100vw_-_3rem))] rounded-md border border-border/60 bg-card px-3 py-2 text-xs text-muted-foreground shadow-sm"
+          >
+            {notice}
+          </div>
+        ) : null}
       </div>
       <WhatsNewModal open={whatsNewOpen} onOpenChange={setWhatsNewOpen} entries={whatsNewEntries} />
       {/* The control surface, in four layers on every dot board. Layer 1 —
