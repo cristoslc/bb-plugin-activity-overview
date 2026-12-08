@@ -6,6 +6,8 @@ Bullet discipline (the What's-new modal reads these, see `.agents/agents-md-deta
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 ### Added
 
 - **Every dot board now has an idle-visibility slider keyed to named duration bounds.** The shared filters card on the Board, Unit treemap, and Strip tiles steps through No idle → <8 h → <24 h → <7 d → <30 d → <90 d → All Idle — an intermediate tick shows the idle threads under its bound, sliding down hides the dimmest (oldest) first, and hidden threads leave the layout entirely (the view re-packs, totals and the legend re-scale) while hot threads are never hidden; one shared stop answers the same roster question on every board.
