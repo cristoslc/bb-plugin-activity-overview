@@ -98,6 +98,14 @@ export const rpcContract = defineRpcContract({
         .nullable(),
     }),
   },
+  // bb's running version, read once per process. The dot click's split rule
+  // uses it to tell a one-pane window on 0.50+ (which splits) from an older
+  // host (which plainly navigates), and the server is the only place that can
+  // see it (views/thread-open.ts carries the floor and why).
+  hostVersion: {
+    input: z.object({}),
+    output: z.object({ version: z.string() }),
+  },
 });
 
 type ThreadDto = {
@@ -159,6 +167,10 @@ function threadStatus(thread: ThreadDto): FlowStatus {
   if (thread.queuedWork !== undefined && thread.queuedWork !== "none") return "queued";
   return "idle";
 }
+
+/** bb's version, read once per process behind the `hostVersion` RPC (see the
+ *  contract comment). Null until the first read succeeds. */
+let hostVersionCache: string | null = null;
 
 export default async function plugin(bb: BbPluginApi) {
   bb.log.info("activity-overview plugin loaded (token flow served over the flow RPC)");
@@ -327,6 +339,16 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.rpc.register(rpcContract, {
     flow: () => flowFor(),
+    hostVersion: async () => {
+      // One read per process: bb cannot change version under a running server
+      // without a restart. A failed read rethrows to the caller, which treats
+      // "unknown" as "not old" rather than caching a wrong answer.
+      if (hostVersionCache === null) {
+        const state = await bb.sdk.system.version();
+        hostVersionCache = state.currentVersion;
+      }
+      return { version: hostVersionCache };
+    },
     // Straight from the sample ring: no thread listing, no context reads.
     pulse: () => {
       const now = Date.now();

@@ -1,18 +1,21 @@
 test_suite:
   id: uat-dot-open-thread-001
-  title: Zoomed-in dot click opens the thread; away/close returns to the fitted view
+  title: A zoomed-in dot click opens the thread in a split pane; the board survives
   description: >
     Headless regression suite for the zoomed-in dot affordance (thread
     thr_dvbkbwki5j). While the camera is past the zoomed-in threshold a click
-    on a thread unit records a toThread navigation (the mock SDK captures it in
-    window.__navCalls); a click away and the top-right close control both
-    return to the fitted view. At the fit view units stay inert, so the
-    existing region-focus gesture is unchanged.
-  tags: [interaction, navigation, zoom, uat, headless]
+    on a thread unit asks the host for a SPLIT pane: the mock SDK records the
+    request in window.__splitCalls and paints the thread's pane beside the
+    still-mounted board. Where the host cannot split, the click navigates
+    nothing, makes no split request, and shows the panel's notice instead: a
+    compact window, and a host older than 0.50 with no split root. A click
+    away and the top-right close control still return to the fitted view, and
+    at the fit view units stay inert so the region-focus gesture is unchanged.
+  tags: [interaction, navigation, split, zoom, uat, headless]
 
 test_cases:
   - id: TC-01
-    title: A dot click while zoomed in opens that thread in bb's default view
+    title: A dot click while zoomed in opens that thread in a split pane beside the board
     criticality: blocker
     preconditions:
       - dist/ has been built (`npm run build`); the harness serves it from vite
@@ -40,17 +43,29 @@ test_cases:
         params:
           selector: '[data-attn-unit][data-thread-id="thr_error"]'
         instruction: Click the dot for thr_error while zoomed in.
-        expected: A toThread("thr_error") navigation is recorded; focus is not toggled.
+        expected: A split request fires for thr_error; focus is not toggled.
       - order: 5
-        action: assertNavCalls
+        action: assertSplitCalls
         params:
           threadId: thr_error
           equals: 1
-        instruction: Assert exactly one navigation fired, with the right thread id.
-        expected: One recorded toThread call for thr_error.
+        instruction: Assert exactly one split-aware open fired, with the right thread id, and none was a plain navigation.
+        expected: One recorded split open for thr_error.
       - order: 6
+        action: assertExists
+        params:
+          selector: '[data-split-pane-id="pane-2"]'
+        instruction: Assert the thread arrived in a pane of its own.
+        expected: A second pane is mounted beside the board.
+      - order: 7
+        action: assertExists
+        params:
+          selector: '[data-attn-tabbar]'
+        instruction: Assert the board is still mounted and visible beside the new pane.
+        expected: The board's tab bar is still in the document.
+      - order: 8
         action: profile
-        instruction: Capture a screenshot of the zoomed-in treemap as evidence.
+        instruction: Capture a screenshot of the split as evidence.
         expected: Evidence saved under docs/uat/.
 
   - id: TC-02
@@ -160,11 +175,111 @@ test_cases:
         params:
           selector: '[data-attn-unit][data-thread-id="thr_running"]'
         instruction: Click a Board dot while zoomed in.
-        expected: A toThread("thr_running") navigation is recorded.
+        expected: A split request fires for thr_running; the board is not replaced.
       - order: 5
-        action: assertNavCalls
+        action: assertSplitCalls
         params:
           threadId: thr_running
           equals: 1
-        instruction: Assert exactly one navigation fired, with the right thread id.
-        expected: One recorded toThread call for thr_running.
+        instruction: Assert exactly one split-aware open fired, with the right thread id.
+        expected: One recorded split open for thr_running.
+
+  - id: TC-05
+    title: A compact window blocks the ask, keeps the board, and says why
+    criticality: blocker
+    viewport:
+      width: 390
+      height: 844
+    preconditions:
+      - Same harness session expectations as TC-01.
+      - The window is at bb's compact breakpoint (390px), where its opener never splits.
+    steps:
+      - order: 1
+        action: goto
+        params: {}
+        instruction: Open the panel at the phone viewport.
+        expected: The Board paints; the chrome stacks.
+      - order: 2
+        action: click
+        params:
+          selector: '[data-attn-control="+"]'
+        instruction: Zoom in past the threshold so the dots are actionable.
+        expected: The camera scale rises past 1.2.
+      - order: 3
+        action: click
+        params:
+          selector: '[data-attn-unit][data-thread-id="thr_running"]'
+        instruction: Click a dot in a window that cannot split.
+        expected: Nothing is asked of the host; the board stays on screen.
+      - order: 4
+        action: assertSplitCalls
+        params:
+          equals: 0
+        instruction: Assert the click made no split request at all.
+        expected: Zero recorded split opens.
+      - order: 5
+        action: assertNavCalls
+        params:
+          equals: 0
+        instruction: Assert the click did not navigate the focused pane either.
+        expected: Zero recorded toThread calls.
+      - order: 6
+        action: assertExists
+        params:
+          selector: '[data-attn-notice]'
+        instruction: Assert the panel explains why the click did nothing.
+        expected: The notice is mounted.
+      - order: 7
+        action: assertExists
+        params:
+          selector: '[data-attn-tabbar]'
+        instruction: Assert the board is still mounted.
+        expected: The tab bar is still in the document.
+      - order: 8
+        action: profile
+        instruction: Capture a screenshot of the blocked click and its notice.
+        expected: Evidence saved under docs/uat/.
+
+  - id: TC-06
+    title: A host older than 0.50 blocks the one-pane ask instead of navigating the board away
+    criticality: standard
+    preconditions:
+      - Same harness session expectations as TC-01.
+      - The mock reports bb 0.49.0 (`?hostVersion=0.49.0`) and no split layout, the state where bb's split ask falls back to a plain navigation.
+    steps:
+      - order: 1
+        action: goto
+        params:
+          query: '?hostVersion=0.49.0'
+        instruction: Open the panel on a simulated 0.49 host with no split yet.
+        expected: The Board paints at the fitted view.
+      - order: 2
+        action: click
+        params:
+          selector: '[data-attn-control="+"]'
+        instruction: Zoom in past the threshold.
+        expected: The dots become actionable.
+      - order: 3
+        action: click
+        params:
+          selector: '[data-attn-unit][data-thread-id="thr_error"]'
+        instruction: Click a dot on the old host.
+        expected: Nothing navigates; the board stays on screen.
+      - order: 4
+        action: assertSplitCalls
+        params:
+          equals: 0
+        instruction: Assert the old host was never asked for a split it cannot grow.
+        expected: Zero recorded split opens.
+      - order: 5
+        action: assertNavCalls
+        params:
+          equals: 0
+        instruction: Assert no whole-view navigation fired.
+        expected: Zero recorded toThread calls.
+      - order: 6
+        action: assertExists
+        params:
+          selector: '[data-attn-notice]'
+        instruction: Assert the panel explains why the click did nothing.
+        expected: The notice is mounted.

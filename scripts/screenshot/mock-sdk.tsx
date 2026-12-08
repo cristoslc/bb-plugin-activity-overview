@@ -10,7 +10,7 @@
  * exact failure mode the throbber UAT guards against.
  */
 import { createRoot, type Root } from "react-dom/client";
-import type { ComponentType } from "react";
+import { useSyncExternalStore, type ComponentType } from "react";
 import { SHAPE_DELAY_MS, SIM_DEMO_PROJECTS, SIM_DEMO_THREADS, SIM_PROJECTS, SIM_SHAPE, SIM_THREADS, simFlowPayload } from "./fixture";
 
 /** ?sideDelay= — how long the sidebar data stalls in "loading" before ready. */
@@ -105,6 +105,85 @@ export function useBbNavigate(): unknown {
 }
 
 /**
+ * The host's split layout, simulated. null below two panes, exactly like the
+ * real `useSidebarSplitLayout` (which reports nothing until a split exists),
+ * so the plugin's one-pane path is exercised by the harness too.
+ */
+interface MockPane {
+  readonly paneId: string;
+  readonly threadId: string | null;
+  readonly isFocused: boolean;
+}
+
+const mockPanes: MockPane[] = [];
+const paneListeners = new Set<() => void>();
+let paneSnapshot: { panes: readonly MockPane[] } | null = null;
+
+function publishPanes(): void {
+  paneSnapshot = mockPanes.length >= 2 ? { panes: mockPanes.map((pane) => ({ ...pane })) } : null;
+  for (const listener of paneListeners) listener();
+}
+
+function subscribePanes(onChange: () => void): () => void {
+  paneListeners.add(onChange);
+  return () => paneListeners.delete(onChange);
+}
+
+export function useSidebarSplitLayout(): unknown {
+  return useSyncExternalStore(subscribePanes, () => paneSnapshot, () => null);
+}
+
+/** Paint the second pane the host would create, beside the board. */
+function paintSimulatedPane(threadId: string): void {
+  let pane = document.querySelector('[data-split-pane-id="pane-2"]');
+  if (pane === null) {
+    pane = document.createElement("section");
+    pane.setAttribute("data-split-pane-id", "pane-2");
+    pane.style.cssText =
+      "position:fixed;top:0;right:0;bottom:0;width:44%;z-index:60;padding:12px;" +
+      "background:#111;color:#eee;font:12px/1.5 system-ui;border-left:1px solid #333";
+    document.body.append(pane);
+  }
+  pane.setAttribute("data-thread-id", threadId);
+  pane.textContent = `thread pane · ${threadId}`;
+}
+
+/**
+ * The split-aware opener. Records the request (the UAT asserts `split: true`
+ * and the thread id) and, like the host, shows the thread in a pane BESIDE
+ * the still-mounted board — the property this change exists to guarantee.
+ */
+export function experimental_useSidebarThreadActions(): {
+  open: (threadId: string, options?: { split?: boolean }) => void;
+} {
+  return actionsRef;
+}
+
+const actionsRef = {
+  open(threadId: string, options?: { split?: boolean }): void {
+    const w = window as unknown as {
+      __splitCalls?: Array<{ threadId: string; split: boolean }>;
+      __navCalls?: Array<{ toThread: string }>;
+    };
+    (w.__splitCalls ??= []).push({ threadId, split: options?.split === true });
+    if (options?.split !== true) {
+      // A plain open is bb's whole-view navigation; record it so a suite can
+      // prove the plugin never asks for that.
+      (w.__navCalls ??= []).push({ toThread: threadId });
+      return;
+    }
+    mockPanes.splice(
+      0,
+      mockPanes.length,
+      { paneId: "pane-1", threadId: null, isFocused: false },
+      { paneId: "pane-2", threadId, isFocused: true },
+    );
+    publishPanes();
+    paintSimulatedPane(threadId);
+  },
+};
+
+/**
  * One stable client across renders (the real host's client is stable; a
  * per-render object feeds set-of-deps effect loops). The `shape` call stalls
  * for `?shapeDelay=` milliseconds before resolving the fixture — the lever
@@ -131,6 +210,12 @@ const MOCK_SNIPPETS: Record<string, { role: "user" | "assistant"; text: string }
 
 const rpcClient = {
   call: async (method: string, args: unknown): Promise<unknown> => {
+    if (method === "hostVersion") {
+      // The installed host the split rule is measured against (0.50+ splits
+      // a one-pane window). A suite can force an old host with `?hostVersion=`.
+      const forced = new URLSearchParams(window.location.search).get("hostVersion");
+      return { version: forced ?? "0.51.0" };
+    }
     if (method === "pulse") {
       return { rates: MOCK_RATES, generatedAt: Date.now() };
     }

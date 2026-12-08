@@ -1015,6 +1015,7 @@ async function runCase(page, evidenceDir, kase, suiteViewport) {
           // case's zoom or navigation never leaks into this one.
           await page.evaluateOnNewDocument(() => {
             window.__navCalls = [];
+            window.__splitCalls = [];
             try {
               window.localStorage.removeItem("activity-overview:camera");
             } catch {
@@ -1177,6 +1178,19 @@ async function runCase(page, evidenceDir, kase, suiteViewport) {
           const okId = wanted === undefined || ids.includes(wanted);
           entry.pass = okCount && okId;
           entry.detail = `nav calls ${JSON.stringify(ids)} (count ${ids.length}, want ${want}${wanted !== undefined ? `, id ${wanted}` : ""})`;
+          break;
+        }
+        case "assertSplitCalls": {
+          // The mock SDK records every split-aware open; assert how many the
+          // click made (optionally for one thread) and that none of them was
+          // a plain navigation.
+          const calls = await page.evaluate(() => window.__splitCalls ?? []);
+          const want = step.params.equals ?? 1;
+          const wanted = step.params.threadId;
+          const pool = wanted === undefined ? calls : calls.filter((c) => c.threadId === wanted);
+          const plain = calls.filter((c) => c.split !== true).length;
+          entry.pass = pool.length === want && plain === 0;
+          entry.detail = `split calls ${JSON.stringify(calls)} (count ${pool.length}, want ${want}${wanted !== undefined ? `, id ${wanted}` : ""}, plain ${plain})`;
           break;
         }
         case "waitForSelector": {
