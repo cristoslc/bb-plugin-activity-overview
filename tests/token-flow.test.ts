@@ -440,6 +440,23 @@ test("stack: projects pile vertically, one full-width row each, never tiled", ()
   assert.equal(l.rows[0]!.name, "activity");
 });
 
+test("frame: the world height reaches the last Tier-1 group when the column runs past the project stack (#24)", () => {
+  // The visual check's roster: eight subscription groups stack down the left
+  // column while one collapsed project row is short. A frame derived from the
+  // rows alone (the bug) clips every group below it off the artboard.
+  const fams = ["synthetic", "openai", "google", "ollama-cloud", "cove", "anthropic", "deepseek", "atlas"];
+  const threads = fams.map((fam, i) =>
+    fThread({ id: `t_${i}`, projectId: "p", projectName: "p", model: `${fam}/model-${i}` }),
+  );
+  const l = swimlaneLayout(threads, { width: 1280 });
+  assert.equal(l.spine.length, fams.length, "one Tier-1 group per subscription");
+  const last = l.spine[l.spine.length - 1]!;
+  const stackBottom = l.rows[l.rows.length - 1]!.y + l.rows[l.rows.length - 1]!.h;
+  assert.ok(last.y + last.h > stackBottom, "fixture: the column runs past the project stack (the bug's setup)");
+  assert.ok(l.H >= last.y + last.h, `frame height ${l.H} must reach the last group's bottom ${last.y + last.h}`);
+  assert.equal(l.H, Math.max(240, stackBottom + SWIMLANE.BOTTOM, last.y + last.h + SWIMLANE.BOTTOM), "the frame covers both stacks, with one bottom margin");
+});
+
 test("stack order keys on activity: rate first, then last activity, then tokens", () => {
   // "big" holds by far the most tokens but burns nothing and went quiet hours
   // ago; "hot" and "mid" burn. An activity-first stack leads with the

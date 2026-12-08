@@ -13,6 +13,7 @@ Bullet discipline (the What's-new modal reads these, see `.agents/agents-md-deta
 
 ### Fixed
 
+- **The Token flow frame now covers the whole Tier-1 column, so no subscription group clips off the bottom.** A column taller than the project stack painted its lower groups outside the artboard — `cove`, `Claude Code`, `Pi` and `atlas` in the default roster — where no scroll could reach them; the frame now ends at whichever stack is taller, and the stage's own scroll brings every group into view.
 - **A Token flow group with an active thread no longer renders grey.** The "other" model family's color was the idle ramp's own grey, so a subscription like `synthetic` or `cove` could paint its Tier-1 box and every river grey while the thread burned; grey is now allowed only when every thread in the group is idle or finished and its flow is idle, and a live unattributed group takes an indigo family hue instead.
 
 ### Security

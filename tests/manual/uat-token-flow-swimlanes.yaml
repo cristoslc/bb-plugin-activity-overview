@@ -417,3 +417,37 @@ test_cases:
         params: {}
         instruction: Capture the live unattributed group.
         expected: A screenshot of the non-grey live group and its rivers for the report.
+
+  - id: TC-14
+    title: The frame reaches the last Tier-1 group, so the whole column scrolls into view at 1280×800
+    criticality: blocker
+    precondition: >
+      Same harness session expectations as TC-01, opened with the
+      ?tierOtherLive=1 fixture. Its eight-group roster makes the Tier-1 column
+      taller than the project stack at the suite's 1280×800 viewport, which is
+      the clip the visual check found (issue #24).
+    steps:
+      - order: 1
+        action: goto
+        params: { query: "?tab=tokenflow&tierOtherLive=1" }
+        instruction: Open the panel on the Token flow tab with the eight-group roster.
+        expected: The panel boots with the token-flow stage.
+      - order: 2
+        action: waitForSelector
+        params: { selector: '[data-attn-tier1="atlas"]' }
+        instruction: Wait for the last Tier-1 group (the all-idle atlas box) to paint.
+        expected: The atlas Tier-1 group is on screen.
+      - order: 3
+        action: swimlane
+        params: { check: frame }
+        instruction: Read the frame height and the deepest Tier-1 box, then scroll the stage to its bottom.
+        expected: >
+          Every Tier-1 box ends inside the frame, so the stage's scroll brings
+          the last group fully into view. Before the fix the frame ended at the
+          project stack, painting cove, Claude Code, Pi and atlas outside the
+          viewBox where no scroll could reach them.
+      - order: 4
+        action: profile
+        params: {}
+        instruction: Capture the column scrolled to its last group.
+        expected: A screenshot of the stage scrolled to the bottom with the last group readable.

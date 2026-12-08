@@ -1683,7 +1683,8 @@ export const TOKEN_FLOW_STATUS: Record<
 
 /** Geometry constants of the swimlane world (the approved mockup). */
 export const SWIMLANE = {
-  /** Artboard width; the world height grows with the project stack. */
+  /** Artboard width; the world height grows with the project stack and the
+   *  Tier-1 column, whichever is taller. */
   W: 1860,
   TOP: 60,
   BOTTOM: 30,
@@ -2373,7 +2374,15 @@ export function swimlaneLayout(threads: FlowThread[], opts: SwimlaneOpts = {}): 
     y += h + C.ROW_GAP;
   }
 
-  const H = Math.max(240, y - C.ROW_GAP + C.BOTTOM);
+  // The frame must cover BOTH stacks: the project rows on the right and the
+  // Tier-1 column on the left (issue #24). Sizing it from the rows alone leaves
+  // any Tier-1 group that reaches past the last row painted but outside the
+  // viewBox, so the stage's scroll can never bring it into view. The column has
+  // no scroll of its own by design — the whole world scrolls, the lanes keep
+  // their independent scroll, and the legend stays a fixed strip.
+  const stackBottom = y - C.ROW_GAP;
+  const spineBottom = spine.reduce((m, b) => Math.max(m, b.y + b.h), 0);
+  const H = Math.max(240, stackBottom + C.BOTTOM, spineBottom + C.BOTTOM);
   return {
     W,
     H,
