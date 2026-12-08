@@ -427,9 +427,53 @@ const FLOW_SHAPE_THREADS: readonly FlowThreadFixture[] = [
   }),
 ];
 
+/**
+ * ?tierOtherLive=1 — the Tier-1 grey regression's fixture (issue #17). The live
+ * server derives `provider` with `providerOfModel`, so a subscription outside
+ * the four brand prefixes lands on "other". One extra thread adds a LIVE
+ * "synth-extra" group (running, burning) and one adds a fully IDLE "atlas" group,
+ * so the UAT proves both halves of the rule: a live unattributed group is never
+ * grey, an all-idle one keeps the grey.
+ */
+export const TIER_OTHER_LIVE = new URLSearchParams(window.location.search).get("tierOtherLive") === "1";
+
+const TIER_OTHER_THREADS: readonly FlowThreadFixture[] = [
+  flowThread({
+    id: "thr_other_live",
+    projectId: "proj_alpha",
+    projectName: "Alpha work",
+    title: "unattributed model, still burning",
+    status: "running",
+    usedTokens: 30_000,
+    model: "synth-extra/glm-live",
+    provider: "other",
+    agentProvider: "acp-opencode",
+    rate: 70,
+    series: burn(150, "steady"),
+  }),
+  flowThread({
+    id: "thr_other_idle",
+    projectId: "proj_beta",
+    projectName: "Beta infra",
+    title: "unattributed model at rest",
+    status: "idle",
+    usedTokens: 8_000,
+    model: "atlas/text:local",
+    provider: "other",
+    agentProvider: "acp-opencode",
+    rate: 0,
+    updatedAt: NOW - 5_400_000,
+    createdAt: NOW - 90_000_000,
+    series: new Array<number>(FLOW_BUCKETS).fill(0),
+  }),
+];
+
 /** The flow payload the mock RPC serves, composed per URL flags. */
 export function simFlowPayload(): typeof SIM_FLOW {
-  return FLOW_SHAPE
-    ? { ...SIM_FLOW, threads: [...SIM_FLOW.threads, ...FLOW_SHAPE_THREADS] }
-    : SIM_FLOW;
+  const threads = [
+    ...SIM_FLOW.threads,
+    ...(FLOW_SHAPE ? FLOW_SHAPE_THREADS : []),
+    ...(TIER_OTHER_LIVE ? TIER_OTHER_THREADS : []),
+  ];
+  return { ...SIM_FLOW, threads };
 }

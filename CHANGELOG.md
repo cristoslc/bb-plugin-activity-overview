@@ -6,6 +6,10 @@ Bullet discipline (the What's-new modal reads these, see `.agents/agents-md-deta
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Token flow group with an active thread no longer renders grey.** The "other" model family's color was the idle ramp's own grey, so a subscription like `synthetic` or `cove` could paint its Tier-1 box and every river grey while the thread burned; grey is now allowed only when every thread in the group is idle or finished and its flow is idle, and a live unattributed group takes an indigo family hue instead.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

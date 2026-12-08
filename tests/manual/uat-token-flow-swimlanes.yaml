@@ -385,3 +385,35 @@ test_cases:
         params: { check: quiet }
         instruction: Scan every thread label for the misleading "0 tok/min".
         expected: No card or row reads "0 tok/min"; the sub-token thread reads "quiet"; a genuinely burning thread still shows its tok/min.
+
+  - id: TC-13
+    title: A live Tier-1 group and its rivers are never the idle grey; an all-idle other group keeps it
+    criticality: blocker
+    precondition: >
+      Same harness session expectations as TC-01, opened with the
+      ?tierOtherLive=1 fixture so the roster carries a live "synth-extra" group
+      on an unattributed model family and a fully idle "atlas" group (issue #17).
+    steps:
+      - order: 1
+        action: goto
+        params: { query: "?tab=tokenflow&tierOtherLive=1" }
+        instruction: Open the panel on the Token flow tab with the Tier-1 grey fixture.
+        expected: The panel boots with the token-flow stage.
+      - order: 2
+        action: waitForSelector
+        params: { selector: '[data-attn-tier1="synth-extra"]' }
+        instruction: Wait for the live unattributed group's box.
+        expected: The synth-extra Tier-1 group is on screen.
+      - order: 3
+        action: swimlane
+        params: { check: tier-colors }
+        instruction: Resolve the idle grey and read every live box, live link, and active card mark.
+        expected: >
+          No live Tier-1 box, live Tier-1 → project river, or Working-lane
+          card mark paints the idle grey; the all-idle "atlas" other group keeps
+          the grey.
+      - order: 4
+        action: profile
+        params: {}
+        instruction: Capture the live unattributed group.
+        expected: A screenshot of the non-grey live group and its rivers for the report.

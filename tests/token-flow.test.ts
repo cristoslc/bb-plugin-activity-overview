@@ -13,6 +13,7 @@ import {
   SWIMLANE,
   SWIMLANES,
   TIER_BOX,
+  PROVIDER_TOKENS,
   agentLabel,
   bandW,
   boxHeight,
@@ -928,6 +929,74 @@ test("tierGroups is deterministic across input order", () => {
     JSON.stringify(tierGroups(threads, "provider")),
     JSON.stringify(tierGroups([...threads].reverse(), "provider")),
   );
+});
+
+// The operator's report (issue #17): grey is the idle ramp's color, so it must
+// never mark a Tier-1 group that still has an active thread or live flow. The
+// live server derives `provider` with providerOfModel, which lands every
+// subscription outside the four brand prefixes (synthetic, cove, …) on "other".
+test("tierGroups: an active other-family group is never grey; an all-idle one keeps the grey", () => {
+  const live = fThread({
+    id: "live",
+    status: "running",
+    provider: "other",
+    model: "synthetic/hf:zai-org/GLM-5.3-Flash",
+    series: flowSeries(90),
+    rate: 4,
+  });
+  const idle = fThread({
+    id: "quiet",
+    status: "idle",
+    provider: "other",
+    model: "cove/text:standard",
+    series: new Array<number>(FLOW_BUCKETS).fill(0),
+    rate: 0,
+  });
+
+  const liveOuter = tierGroups([live], "subscription")[0]!;
+  assert.equal(liveOuter.id, "synthetic");
+  assert.notEqual(liveOuter.color, PROVIDER_TOKENS.other, "a running thread's group must not take the idle grey");
+  assert.equal(liveOuter.color, "var(--attn-prov-other-live)");
+  assert.equal(liveOuter.inner[0]!.color, "var(--attn-prov-other-live)", "the nested model box follows its group");
+
+  const idleOuter = tierGroups([idle], "subscription")[0]!;
+  assert.equal(idleOuter.id, "cove");
+  assert.equal(idleOuter.color, PROVIDER_TOKENS.other, "a fully idle group keeps the grey");
+  assert.equal(idleOuter.inner[0]!.color, PROVIDER_TOKENS.other);
+});
+
+test("tierGroups: a group that is quiet but still has live flow is never grey", () => {
+  // A thread that just finished (lane unread) still carries measured burn in
+  // the newest intervals: the flow into it is live even with no active status.
+  const t = fThread({
+    id: "just-finished",
+    status: "done",
+    provider: "other",
+    model: "synthetic/x",
+    series: flowSeries(40),
+    rate: 2,
+  });
+  const g = tierGroups([t], "provider")[0]!;
+  assert.notEqual(g.color, PROVIDER_TOKENS.other);
+});
+
+test("swimlaneLayout: every flow feeding an active unattributed thread carries a non-grey color", () => {
+  const t = fThread({
+    id: "live",
+    status: "running",
+    provider: "other",
+    model: "synthetic/x",
+    series: flowSeries(90),
+    rate: 5,
+  });
+  const l = swimlaneLayout([t], { width: 1860, openProjects: new Set(["proj_1"]) });
+  const working = l.rows[0]!.lanes.find((ln) => ln.id === "working")!;
+  const card = working.cards[0]!;
+  const river = working.rivers[0]!;
+  const link = l.links[0]!;
+  assert.notEqual(card.color, PROVIDER_TOKENS.other, "the card's provider mark is live");
+  assert.notEqual(river.color, PROVIDER_TOKENS.other, "the card river is live");
+  assert.notEqual(link.color, PROVIDER_TOKENS.other, "the Tier-1 → project river is live");
 });
 
 test("swimlaneLayout: the mode flows through to the Tier-1 grouping", () => {
