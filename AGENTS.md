@@ -1,5 +1,7 @@
 # Activity Overview plugin — agent guidance
 
+This file is this project's agent charter, the per-project twin of the global agents constitution; the two-layer naming is ruled 2026-12-29 (`dl-20261229T155736-2563`) and defined in `~/.agents/agents-md-detail/new-project-scaffolding.md`.
+
 See [PURPOSE.md](PURPOSE.md) for the one-paragraph outcome. Global agent standards live in `~/.agents/AGENTS.md`; this file adds project specifics.
 
 ## What lives where
